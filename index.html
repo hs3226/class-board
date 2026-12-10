@@ -1021,7 +1021,7 @@ function emptyBag(){
     bottleNotes: [],
     candyVouchers: 0,
     graduatedPets: [],
-    stats: { visits:0, treasures:0, dailyGoodMorningDate:'' },
+    stats: { visits:0, treasures:0, dailyGoodMorningDate:'', lastCandyDate:'' }, // ← 加上 lastCandyDate:''
     unlockedAch: {},
     equippedTitle: ''
   };
@@ -1040,6 +1040,7 @@ function normBag(raw){
     b.stats.visits = Number(raw.stats.visits || 0);
     b.stats.treasures = Number(raw.stats.treasures || 0);
     b.stats.dailyGoodMorningDate = String(raw.stats.dailyGoodMorningDate || '');
+    b.stats.lastCandyDate = String(raw.stats.lastCandyDate || ''); // 
   }
   b.unlockedAch = (raw.unlockedAch && typeof raw.unlockedAch === 'object') ? Object.assign({}, raw.unlockedAch) : {};
   b.equippedTitle = String(raw.equippedTitle || '');
@@ -1724,8 +1725,11 @@ async function gs(fn){
 
     if (!tx.committed) { if (cost > 0) await refundStars(actorSeat, cost); throw new Error('操作未完成，請再試一次'); }
 
-    let candyWon = (action !== 'adopt' && Math.random() < (1 / 15));
-    const todayStr = getTodayTaipei();
+   const todayStr = getTodayTaipei();
+    // 機率設為 0.005（0.5%，約 200 次中 1 次），可依需求改成 0.01（1%）或 0.002（0.2%）
+    const CANDY_CHANCE = 0.005;
+    const canWinCandyToday = (actorBag.stats.lastCandyDate !== todayStr);
+    let candyWon = (action !== 'adopt' && canWinCandyToday && Math.random() < CANDY_CHANCE);
     const isGoodMorningFirst = (action !== 'adopt' && actorBag.stats.dailyGoodMorningDate !== todayStr);
     const baseChance = (isAdvancedPet || action === 'trick') ? 0.55 : 0.45;
     const willDropTreasure = (action !== 'adopt') && (isGoodMorningFirst || Math.random() < baseChance);
@@ -1791,7 +1795,10 @@ async function gs(fn){
       if (actorSeat !== ownerSeat && action !== 'adopt') {
         bag.stats.visits += 1;
       }
-      if (candyWon) { bag.candyVouchers = Number(bag.candyVouchers || 0) + 1; }
+      if (candyWon) {
+        bag.candyVouchers = Number(bag.candyVouchers || 0) + 1;
+        bag.stats.lastCandyDate = todayStr; // 
+      }
       if (treasureDrop) {
         bag.stats.treasures += 1;
         if (treasureDrop.kind === 'gem') {
