@@ -171,7 +171,7 @@ svg{display:block}
 }
 
 
-/* ---------- 班級星星排行榜 ---------- */
+/* ---------- 班級分數排行榜 ---------- */
 .rank-list{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto;padding-right:4px}
 .rank-row{display:flex;align-items:center;gap:10px;padding:8px 12px;border:2px solid var(--ink);border-radius:14px;background:var(--paper);font-size:18px}
 .rank-row.top1{background:#FFF3C4;border-width:2.5px;box-shadow:2px 2px 0 var(--ink)}
@@ -720,7 +720,7 @@ textarea.in{min-height:220px;line-height:1.6;resize:vertical}
     <span class="sync"><i class="dot" id="dot"></i><span id="syncTxt">同步中…</span></span>
     <div class="fbar-acts">
       <button class="tbtn" id="timerBtn" style="background:var(--sky);font-weight:700">⏱️ 計時器</button>
-      <button class="tbtn rank" id="rankBtn">🏆 星星排行榜</button>
+      <button class="tbtn rank" id="rankBtn">🏆 分數排行榜</button>
       <button class="tbtn" id="petBtn" style="background:var(--green);font-weight:700">🐾 寵物樂園</button>
       <button class="tbtn" id="fsBtn">⛶ 全螢幕</button>
     </div>
@@ -730,7 +730,7 @@ textarea.in{min-height:220px;line-height:1.6;resize:vertical}
 <!-- ============ 班級積分榜視窗 ============ -->
 <div class="overlay" id="rankOv" role="dialog" aria-modal="true" aria-labelledby="rankTtl">
   <div class="modal">
-    <h2 id="rankTtl">🏆 班級星星排行榜</h2>
+    <h2 id="rankTtl">🏆 班級分數排行榜</h2>
     <div id="rankBody"></div>
     <div class="row2">
       <button type="button" class="btn green grow" id="rankClose">關閉</button>
@@ -1115,7 +1115,7 @@ const S = {
   week:null, draft:{}, dirty:{},
   sel:null, mode:'done', tempOpen:false, delArm:false, resetArm:false,
   lottoSeat:null, lottoBusy:false, lottoMode:0, lottoRerolls:{},
-  ptSeats:new Set(), ptReason:'發表踴躍',
+  ptSeats:new Set(), ptReason:'發表踴躍', ptTarget:'both',
   petLocked:false,
   pending:0, writeSeq:0, lastWrite:0, queue:Promise.resolve(), fetching:false, online:true,
   batchBuffer:{}, batchTimer:null
@@ -1945,9 +1945,22 @@ async function gs(fn){
       return { points: Number((rec && rec.points) || 0) + pts, count: used + 1 };
     });
     if (!tx.committed) throw new Error('今天的抽獎次數已經用完囉！');
-await fbPut('petStars/' + seat, SV_INC(pts));
-    const total = Number(await fbGet('petStars/' + seat)) || 0;
-    return { ok: true, points: pts, todayTotal: tx.value.points, usedCount: tx.value.count, total: total };
+    await Promise.all([
+      fbPut('scores/' + seat, SV_INC(pts)),
+      fbPut('petStars/' + seat, SV_INC(pts))
+    ]);
+    const [scoreTot, starTot] = await Promise.all([
+      fbGet('scores/' + seat),
+      fbGet('petStars/' + seat)
+    ]);
+    return {
+      ok: true,
+      points: pts,
+      todayTotal: tx.value.points,
+      usedCount: tx.value.count,
+      scoreTotal: Number(scoreTot) || 0,
+      starTotal: Number(starTot) || 0
+    };
   }
 
   if (fn === 'grantExtraLottery') {
@@ -1982,20 +1995,28 @@ await fbPut('petStars/' + seat, SV_INC(pts));
   }
 
   if (fn === 'addPoints') {
-    const seats = args[0] || [], delta = Number(args[1] || 0), reason = String(args[2] || '');
+    const seats = args[0] || [], delta = Number(args[1] || 0), reason = String(args[2] || ''), target = String(args[3] || 'both');
     const stus = getStudentsList({ students: await fbGet('students') });
+    const tag = target === 'score' ? '【分數】' : (target === 'star' ? '【寵物星星】' : '【分數＋星星】');
     const newLogs = [];
     seats.forEach(seat => {
       const stu = stus.find(x => x.seat === seat);
-      newLogs.push({ seat: Number(seat), name: stu ? stu.name : '', delta, reason, ts: Date.now() });
+      newLogs.push({ seat: Number(seat), name: stu ? stu.name : '', delta, reason: tag + reason, ts: Date.now() });
     });
-    await Promise.all(seats.map(seat => fbTxn('petStars/' + seat, cur => (Number(cur) || 0) + delta)));
+    const tasks = [];
+    if (target === 'score' || target === 'both') {
+      seats.forEach(seat => tasks.push(fbTxn('scores/' + seat, cur => (Number(cur) || 0) + delta)));
+    }
+    if (target === 'star' || target === 'both') {
+      seats.forEach(seat => tasks.push(fbTxn('petStars/' + seat, cur => (Number(cur) || 0) + delta)));
+    }
+    await Promise.all(tasks);
     await fbTxn('pointLogs', old => newLogs.concat(Array.isArray(old) ? old.filter(Boolean) : []).slice(0, 30));
     return { ok: true };
   }
 
   if (fn === 'resetAllScores') {
-    await Promise.all([fbPut('petStars', null), fbPut('scores', null), fbPut('lottery', null), fbPut('lotteryQuota', null), fbPut('lotteryRevoke', null), fbPut('pointLogs', null)]);
+    await Promise.all([fbPut('scores', null), fbPut('petStars', null), fbPut('lottery', null), fbPut('lotteryQuota', null), fbPut('lotteryRevoke', null), fbPut('pointLogs', null)]);
     return { ok: true };
   }
 
@@ -2129,7 +2150,7 @@ function renderLeft(){
       if (eligible) {
         h += '<button class="nm nm-btn'+odd+'" data-draw="'+s.seat+'" aria-label="'+s.seat+'號 '+esc(s.name)+' 點擊抽寵物星星"><b class="no">'+s.seat+'</b><span class="sname">'+esc(s.name)+'</span>'+petTag+'<svg class="star-ic" aria-hidden="true"><use href="#i-star"/></svg></button>';
       } else if (drew) {
-        const tot = (b.petStarTotal && b.petStarTotal[s.seat] != null) ? b.petStarTotal[s.seat] : drew;
+        const tot = (b.scoreTotal && b.scoreTotal[s.seat] != null) ? b.scoreTotal[s.seat] : drew;
         h += '<div class="nm'+odd+'" title="今日已抽 +'+drew+' 顆星星（寵物樂園總星星 '+tot+' 顆）"><b class="no">'+s.seat+'</b><span class="sname">'+esc(s.name)+'</span>'+petTag+'<span class="star-done">⭐+'+drew+'</span></div>';
       } else {
         h += '<div class="nm'+odd+'"><b class="no">'+s.seat+'</b><span class="sname">'+esc(s.name)+'</span>'+petTag+'</div>';
@@ -2256,7 +2277,7 @@ document.addEventListener('webkitfullscreenchange', ()=>{ updFsBtn(); setTimeout
 /* ---------- 班級星星排行榜 ---------- */
 function openRank(){
   const b = S.board; if (!b) return;
-  const sc = b.petStarTotal || {};
+  const sc = b.scoreTotal || {};
   const petsMap = b.pets || {};
   const ranked = b.students.slice().sort((a,b2)=>((sc[b2.seat]||0)-(sc[a.seat]||0)) || (a.seat-b2.seat));
   const medals = ['🥇','🥈','🥉'];
@@ -2267,7 +2288,7 @@ function openRank(){
     return '<div class="rank-row'+(idx===0 && pts>0?' top1':'')+'">'+
       '<span class="rank-medal">'+(idx<3 && pts>0 ? medals[idx] : (idx+1))+'</span>'+
       '<span class="rank-name"><span>'+s.seat+' 號 '+esc(s.name)+'</span>'+titleHtml+'</span>'+
-      '<span class="rank-sc">⭐ '+pts+' 顆</span></div>';
+      '<span class="rank-sc">🏆 '+pts+' 分</span></div>';
   }).join('') +  '</div>';
   $('#rankBody').innerHTML = h;
   $('#rankOv').classList.add('show');
@@ -2544,10 +2565,12 @@ function closeLotto(){
 function finishLottoState(seat, res){
   if (!S.board.lotteryToday) S.board.lotteryToday = {};
   if (!S.board.lotteryUsedCount) S.board.lotteryUsedCount = {};
+  if (!S.board.scoreTotal) S.board.scoreTotal = {};
   if (!S.board.petStarTotal) S.board.petStarTotal = {};
   S.board.lotteryToday[seat] = res.todayTotal != null ? res.todayTotal : ((S.board.lotteryToday[seat] || 0) + res.points);
   S.board.lotteryUsedCount[seat] = res.usedCount != null ? res.usedCount : ((S.board.lotteryUsedCount[seat] || 0) + 1);
-  S.board.petStarTotal[seat] = res.total;
+  if (res.scoreTotal != null) S.board.scoreTotal[seat] = res.scoreTotal;
+  if (res.starTotal != null) S.board.petStarTotal[seat] = res.starTotal;
   if (S._lottoLastMode && S.board.date) {
     delete S._lottoLastMode[S.board.date + '|' + seat];
   }
@@ -2557,8 +2580,8 @@ function finishLottoState(seat, res){
   saveLocalSnap(JSON.stringify(S.board));
   renderLeft();
   updateRerollBtn(seat, true);
-  $('#lottoMsg').innerHTML = (res.already ? '今天的抽獎次數已經用完囉！' : '🎉 恭喜獲得 <b>+'+res.points+' 顆寵物星星</b>！') +
-    '<br>🐾 寵物樂園可用星星：<b>'+res.total+' 顆</b>（今日剩餘抽獎次數：<b>'+remainDraws+' 次</b>）';
+  $('#lottoMsg').innerHTML = (res.already ? '今天的抽獎次數已經用完囉！' : '🎉 恭喜獲得 <b>+'+res.points+' 分</b> 與 <b>+'+res.points+' 顆寵物星星</b>！') +
+    '<br>🏆 班級累積分數：<b>'+(S.board.scoreTotal[seat]||0)+' 分</b>｜🐾 寵物可用星星：<b>'+(S.board.petStarTotal[seat]||0)+' 顆</b>（今日剩餘抽獎：<b>'+remainDraws+' 次</b>）';
   $('#lottoClose').style.display = '';
   $('#lottoClose').textContent = '太棒了！';
 }
@@ -4319,7 +4342,8 @@ function renderTrack(){
 /* ---------- 分頁四：獎勵與星星（抽獎次數與寵物星星分開顯示與控制） ---------- */
 function renderPoints(){
   const b = S.board; if (!b) return;
-  const sc = b.petStarTotal || {};
+  const sc = b.scoreTotal || {};
+  const stars = b.petStarTotal || {};
   const todayUsed = b.lotteryUsedCount || {};
   const todayEarned = b.lotteryToday || {};
   const logs = b.pointLogs || [];
@@ -4327,7 +4351,7 @@ function renderPoints(){
 
   let h =
     '<div class="card">'+
-      '<h3>🎡 今日抽獎次數管理（抽獎次數獨立計算，抽中分數即寵物樂園星星）</h3>'+
+      '<h3>🎡 今日抽獎次數管理（抽獎會同時＋班級分數、＋寵物星星）</h3>'+
       '<p class="sub">作業全交免訂正的學生每天預設有 1 次抽獎次數；老師也可以隨時發放額外抽獎次數或收回未抽次數。</p>'+
       '<div class="row2" style="align-items:center;flex-wrap:wrap">'+
         '<select class="in" id="extraSeatSel" style="max-width:260px">'+
@@ -4349,42 +4373,48 @@ function renderPoints(){
     '</div>'+
 
     '<div class="card">'+
-      '<h3>⭐ 直接增減寵物樂園星星（不影響抽獎次數）</h3>'+
-      '<p class="sub">先點選學生座號（可複選），再選擇原因與加減星星數，直接匯入學生的寵物樂園星星總額。</p>'+
+      '<h3>🏆 直接增減「班級分數」或「寵物樂園星星」（兩者獨立計算）</h3>'+
+      '<p class="sub">養寵物花費只會扣除「⭐ 寵物星星」，不會減少「🏆 班級分數」。請先選擇要調整的項目與座號：</p>'+
+      '<div class="chips" style="margin-bottom:8px">'+
+        '<button type="button" class="btn sm '+(S.ptTarget==='both'?'yellow':'plain')+'" data-pttarget="both">🏆＋⭐ 分數與星星同時調整</button>'+
+        '<button type="button" class="btn sm '+(S.ptTarget==='score'?'sky':'plain')+'" data-pttarget="score">🏆 只調班級分數</button>'+
+        '<button type="button" class="btn sm '+(S.ptTarget==='star'?'green':'plain')+'" data-pttarget="star">⭐ 只調寵物星星</button>'+
+      '</div>'+
       '<div class="chips" style="margin-bottom:8px">'+
         reasons.map(r => '<button type="button" class="btn sm '+(S.ptReason===r?'sky':'plain')+'" data-ptreason="'+esc(r)+'">'+esc(r)+'</button>').join('')+
       '</div>'+
-      '<input class="in" id="ptReasonIn" placeholder="加扣星星原因" value="'+esc(S.ptReason)+'" style="margin-bottom:12px">'+
+      '<input class="in" id="ptReasonIn" placeholder="加減原因" value="'+esc(S.ptReason)+'" style="margin-bottom:12px">'+
       '<div class="seats" id="ptSeatGrid">'+
         b.students.map(s => {
           const picked = S.ptSeats.has(s.seat);
           const pts = sc[s.seat] || 0;
+          const st = stars[s.seat] || 0;
           const earned = todayEarned[s.seat] || 0;
           return '<button type="button" class="seatbtn'+(picked?' picked':'')+'" data-ptseat="'+s.seat+'">'+
             '<span class="ic"><b style="font-size:26px;color:var(--navy)">'+s.seat+'</b></span>'+
-            '<span><b class="nmn">'+esc(s.name)+'</b><span class="lbl">⭐ '+pts+' 顆'+(earned?' (今抽+'+earned+')':'')+'</span></span>'+
+            '<span><b class="nmn">'+esc(s.name)+'</b><span class="lbl">🏆'+pts+'分 · ⭐'+st+'顆'+(earned?' (今抽+'+earned+')':'')+'</span></span>'+
           '</button>';
         }).join('')+
       '</div>'+
       '<div class="bulk">'+
         '<button type="button" class="btn plain" id="ptSelAll">全選 / 取消全選</button>'+
-        '<button type="button" class="btn green grow" data-ptdelta="1">＋1 顆星星</button>'+
-        '<button type="button" class="btn green grow" data-ptdelta="2">＋2 顆星星</button>'+
-        '<button type="button" class="btn green grow" data-ptdelta="3">＋3 顆星星</button>'+
-        '<button type="button" class="btn coral" data-ptdelta="-1">－1 顆</button>'+
+        '<button type="button" class="btn green grow" data-ptdelta="1">＋1</button>'+
+        '<button type="button" class="btn green grow" data-ptdelta="2">＋2</button>'+
+        '<button type="button" class="btn green grow" data-ptdelta="3">＋3</button>'+
+        '<button type="button" class="btn coral" data-ptdelta="-1">－1</button>'+
       '</div>'+
     '</div>'+
 
     '<div class="card">'+
-      '<h3>🏆 全班寵物樂園星星總覽</h3>'+
+      '<h3>📊 全班分數與寵物星星總覽</h3>'+
       '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">'+
-        b.students.map(s => '<span class="cg"><b>'+s.seat+' '+esc(s.name)+'</b>：⭐ '+(sc[s.seat]||0)+' 顆</span>').join('')+
+        b.students.map(s => '<span class="cg"><b>'+s.seat+' '+esc(s.name)+'</b>：🏆 '+(sc[s.seat]||0)+' 分｜⭐ '+(stars[s.seat]||0)+' 顆</span>').join('')+
       '</div>'+
-      (logs.length ? '<h4 style="margin:10px 0 6px;font-size:17px">最近星星異動紀錄</h4><div class="sub">'+
-        logs.slice(0,10).map(lg => '• '+lg.seat+'號 '+esc(lg.name)+' '+(lg.delta>0?'+':'')+lg.delta+' 顆（'+esc(lg.reason||'調整')+'）').join('<br>')+
+      (logs.length ? '<h4 style="margin:10px 0 6px;font-size:17px">最近異動紀錄</h4><div class="sub">'+
+        logs.slice(0,10).map(lg => '• '+lg.seat+'號 '+esc(lg.name)+' '+(lg.delta>0?'+':'')+lg.delta+'（'+esc(lg.reason||'調整')+'）').join('<br>')+
       '</div>' : '')+
       '<div class="row2" style="margin-top:14px">'+
-        '<button type="button" class="btn coral" id="resetScoresBtn">'+(S.resetArm?'⚠️ 再按一次確認清空全班星星與抽獎紀錄':'清空全班星星與抽獎（新學期重置）')+'</button>'+
+        '<button type="button" class="btn coral" id="resetScoresBtn">'+(S.resetArm?'⚠️ 再按一次確認清空全班分數、星星與抽獎紀錄':'清空全班分數、星星與抽獎（新學期重置）')+'</button>'+
       '</div>'+
     '</div>';
   $('#adBody').innerHTML = h;
@@ -4551,6 +4581,11 @@ $('#adBody').addEventListener('click', async e=>{
     } catch(err) { handleErr(err); }
     t.disabled = false; return;
   }
+  const tgtBtn = t.closest('[data-pttarget]');
+  if (tgtBtn) {
+    S.ptTarget = tgtBtn.dataset.pttarget;
+    renderPoints(); return;
+  }
   const rBtn = t.closest('[data-ptreason]');
   if (rBtn) {
     S.ptReason = rBtn.dataset.ptreason;
@@ -4577,9 +4612,10 @@ $('#adBody').addEventListener('click', async e=>{
     const reason = (S.ptReason || '').trim() || (delta > 0 ? '老師加星星' : '老師扣星星');
     deltaBtn.disabled = true;
     try {
-      await gs('addPoints', seats, delta, reason);
+      await gs('addPoints', seats, delta, reason, S.ptTarget);
       S.ptSeats.clear();
-      toast('已為 ' + seats.length + ' 位學生 ' + (delta>0?'+':'') + delta + ' 顆寵物星星！');
+      const targetName = S.ptTarget === 'score' ? '班級分數' : (S.ptTarget === 'star' ? '寵物星星' : '分數與寵物星星');
+      toast('已為 ' + seats.length + ' 位學生 ' + (delta>0?'+':'') + delta + '（' + targetName + '）！');
       S.lastJson = ''; await fetchBoard(true);
     } catch(err) { handleErr(err); }
     deltaBtn.disabled = false; return;
