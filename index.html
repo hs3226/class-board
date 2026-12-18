@@ -543,6 +543,32 @@ textarea.in{min-height:220px;line-height:1.6;resize:vertical}
 .candy-voucher-txt{font-size:14px;font-weight:700;color:var(--red)}
 .release-btn{margin-top:6px;width:100%;min-height:38px;border:2.5px solid var(--ink);border-radius:10px;background:linear-gradient(135deg,#FFE066,#B9DAA5);font-size:14px;font-weight:700;box-shadow:2px 2px 0 var(--ink)}
 </style>
+<script>
+/* =====================================================================
+ * 【外掛擴充模組設定】
+ * ===================================================================== */
+const PLUGIN_URL = 'https://raw.githubusercontent.com/hs12195/class-board-plugins/main/lotto-plugins.js';
+const PLUGIN_SHA256 = '';
+window.LOTTO_PLUGINS = [];
+(async function () {
+  if (!PLUGIN_URL) return;
+  try {
+    const res = await fetch(PLUGIN_URL, { cache: 'no-cache' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const code = await res.text();
+    if (PLUGIN_SHA256) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+      const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      if (hex !== PLUGIN_SHA256.toLowerCase()) throw new Error('外掛雜湊值不符，已拒絕載入');
+    }
+    (new Function(code))();
+    console.log('✅ 外部遊戲載入成功，共', window.LOTTO_PLUGINS.length, '款');
+  } catch (err) {
+    window.LOTTO_PLUGINS.length = 0;
+    console.log('無外部擴充模組，使用內建模式', err);
+  }
+})();
+</script>
 </head>
 <body>
 
@@ -915,6 +941,17 @@ function fbUnkey(k){ try { return decodeURIComponent(String(k)); } catch(e) { re
  * 🐾 32 種全班完全不重複寵物圖鑑
  * ===================================================================== */
 const SPECIES_POOL = [
+  // ✨ 新增稀有/可愛夥伴 (10種)
+  { id:'capybara_zen',   name:'淡定水豚君',     icon:'🦫', rarity:'稀有', hab:'meadow', snack:'apple' },
+  { id:'quokka_smile',   name:'微笑短尾矮袋鼠', icon:'🦘', rarity:'可愛', hab:'meadow', snack:'berry' },
+  { id:'redpanda_fluff', name:'毛絨小熊貓',     icon:'🐼', rarity:'稀有', hab:'forest', snack:'apple' },
+  { id:'sugar_glider',   name:'飛天蜜袋鼯',     icon:'🐿️', rarity:'可愛', hab:'forest', snack:'honey' },
+  { id:'axolotl_pink',   name:'粉紅六角恐龍',   icon:'🦎', rarity:'稀有', hab:'ocean',  snack:'berry' },
+  { id:'narwhal_star',   name:'星光獨角鯨',     icon:'🐳', rarity:'傳說', hab:'ocean',  snack:'star'  },
+  { id:'arctic_fox_ice', name:'冰晶北極狐',     icon:'🦊', rarity:'稀有', hab:'snow',   snack:'berry' },
+  { id:'snow_leopard',   name:'雪域小雪豹',     icon:'🐆', rarity:'傳說', hab:'snow',   snack:'meat'  },
+  { id:'phoenix_mini',   name:'小火焰鳳凰',     icon:'🐦‍🔥', rarity:'傳說', hab:'sky',    snack:'star'  },
+  { id:'cloud_alpaca',   name:'雲朵羊駝',       icon:'🦙', rarity:'稀有', hab:'sky',    snack:'honey' },
   // 🌿 草原 meadow (10種)
   { id:'shiba_sunny',    name:'暖陽柴犬',     icon:'🐶', rarity:'可愛', hab:'meadow', snack:'carrot' },
   { id:'alpaca_cloud',   name:'雲朵小羊駝',   icon:'🦙', rarity:'可愛', hab:'meadow', snack:'carrot' },
@@ -1562,7 +1599,10 @@ async function gs(fn){
       acc_glasses:{ id:'acc_glasses',type:'acc',   icon:'🕶️', name:'酷炫太陽眼鏡', cost:7,  desc:'戴上秒變全班最潮的明星寵物' },
       acc_wing:   { id:'acc_wing',   type:'acc',   icon:'🪽', name:'天使小翅膀',   cost:10, desc:'夢幻系稀有配件，閃閃發光' },
       snack_cake: { id:'snack_cake', type:'snack', icon:'🍰', name:'草莓鮮奶油蛋糕', cost:3, desc:'高級點心！互動次數直接 +3' },
-      snack_star: { id:'snack_star', type:'snack', icon:'🍭', name:'彩虹棒棒糖',   cost:2,  desc:'甜蜜點心！互動次數 +2 並提升好感' }
+      snack_star:    { id:'snack_star',    type:'snack', icon:'🍭', name:'彩虹棒棒糖',     cost:2, desc:'甜蜜點心！互動次數 +2 並提升好感' },
+      snack_rainbow: { id:'snack_rainbow', type:'snack', icon:'🍬', name:'超級彩虹糖',     cost:4, desc:'臨時驚喜道具！互動次數 +4 並提升超多好感' },
+      snack_clover:  { id:'snack_clover',  type:'snack', icon:'🍀', name:'幸運四葉草餅乾', cost:3, desc:'吃下去感覺今天運氣爆棚！互動次數 +2' },
+      snack_soda:    { id:'snack_soda',    type:'snack', icon:'🥤', name:'黃金星塵汽水',   cost:5, desc:'氣泡滋滋作響！互動次數 +5 直接大躍進' }
     };
 
     if (SHOP_ITEMS[action]) {
@@ -1596,7 +1636,7 @@ async function gs(fn){
           p.equippedAcc = item.icon;
           p.lastSpeech = '哇～謝謝主人送我「' + item.name + (item.icon === '🪽' ? '' : ' ' + item.icon) + '」！戴在身上是不是超帥氣？';
         } else {
-          const addCare = item.id === 'snack_cake' ? 3 : 2;
+          const addCare = ({ snack_cake: 3, snack_rainbow: 4, snack_clover: 2, snack_soda: 5 })[item.id] ?? 2;
           p.careCount = Number(p.careCount || 1) + addCare;
           p.snacks = p.snacks || {};
           p.snacks[item.id] = Number(p.snacks[item.id] || 0) + 1;
@@ -1647,6 +1687,24 @@ async function gs(fn){
     const bagSnackKey = isBagFeed ? action.replace('bag_feed_', '') : '';
 
     let cost = 0;
+        if (action === 'unlock_slot2') {
+      if (actorSeat !== ownerSeat) throw new Error('只能解鎖自己的第二格小窩喔！');
+      if (actorBag.slot2Unlocked) throw new Error('第二格小窩已經解鎖囉！');
+      if (curScore < 25) throw new Error('解鎖第二格小窩需要 25 顆寵物星星！');
+      await spendStars(actorSeat, 25);
+      const txU = await fbTxn('pets/' + actorSeat, cur => {
+        const rec = cur || { slots: [] };
+        const slots = Array.isArray(rec.slots) ? rec.slots.filter(Boolean) : (rec.slots ? Object.values(rec.slots).filter(Boolean) : []);
+        const bag = normBag(rec.bag);
+        bag.slot2Unlocked = true;
+        return { slots, bag };
+      }).catch(async e => { await refundStars(actorSeat, 25); throw e; });
+      if (!txU.committed) { await refundStars(actorSeat, 25); throw new Error('解鎖失敗，請再試一次'); }
+      await fbTxn('pointLogs', old => [{ seat: actorSeat, name: actor.name, delta: -25, reason: '🔓 解鎖第二格寵物小窩', ts: Date.now() }].concat(Array.isArray(old) ? old.filter(Boolean) : []).slice(0, 30));
+      const newScore = Number(await fbGet('petStars/' + actorSeat)) || 0;
+      return { ok: true, newScore, slots: txU.value.slots, bag: txU.value.bag };
+    }
+
     if (action === 'adopt') {
       if (actorSeat !== ownerSeat) throw new Error('只能幫自己領養神祕蛋喔！');
       if (actorSlots[0]) throw new Error('你已經領養過專屬神祕蛋囉！');
@@ -1696,7 +1754,9 @@ async function gs(fn){
       const bag = normBag(rec.bag);
       const eggIcons = ['🥚', '🪺', '🔮', '🌟'];
 
-      if (action === 'adopt') {
+      
+
+    if (action === 'adopt') {
         if (slots[0]) return undefined;
         slots[0] = {
           stage: 'egg',
@@ -1815,7 +1875,7 @@ async function gs(fn){
 
    const todayStr = getTodayTaipei();
     // 機率設為 0.005（0.5%，約 200 次中 1 次），可依需求改成 0.01（1%）或 0.002（0.2%）
-    const CANDY_CHANCE = 0.005;
+    const CANDY_CHANCE = 0.008;
     const canWinCandyToday = (actorBag.stats.lastCandyDate !== todayStr);
     let candyWon = (action !== 'adopt' && canWinCandyToday && Math.random() < CANDY_CHANCE);
     const isGoodMorningFirst = (action !== 'adopt' && actorBag.stats.dailyGoodMorningDate !== todayStr);
@@ -2483,7 +2543,8 @@ function openLotto(seat, isReroll){
   const b = S.board; if (!b) return;
   const stu = b.students.find(s => s.seat === seat); if (!stu) return;
 
-  const totalModes = 10;
+  const extraPlugins = Array.isArray(window.LOTTO_PLUGINS) ? window.LOTTO_PLUGINS : [];
+  const totalModes = 10 + extraPlugins.length;
   const prevModeKey = (b.date + '|' + seat);
   if (!S._lottoLastMode) S._lottoLastMode = {};
   if (!S._lottoSeenSet) S._lottoSeenSet = {};
@@ -3138,7 +3199,7 @@ function renderPetPark(){
   const myHasHatched = mySlots.some(p => p && p.stage === 'pet');
 
   if (PetUI.tab === 'my') {
-    const slotCount = mySlots.length > 1 ? mySlots.length : 1;
+    const slotCount = bag.slot2Unlocked ? 2 : (mySlots.length > 1 ? mySlots.length : 1);
     if (PetUI.mySlotIdx >= slotCount) PetUI.mySlotIdx = 0;
     let h = '<div class="pet-slots">';
     h += renderSlotCard(actor, PetUI.mySlotIdx, mySlots[PetUI.mySlotIdx], myPts, bag, cv.active);
