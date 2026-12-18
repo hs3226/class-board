@@ -3414,7 +3414,7 @@ function openPetDiary(ownerSeat, slotIdx){
   const pet = slots[slotIdx];
   if (!pet || pet.stage !== 'pet') return;
 
-  const mems = Object.entries(pet.memories || {})
+  const mems = Object.entries(pet.memories || {}).filter(([,info]) => info && typeof info === 'object')
     .map(([seatStr, info]) => ({ seat: Number(seatStr), name: info.name || (seatStr + '號'), total: Number(info.total || 0) }))
     .filter(x => x.seat !== ownerSeat && x.total > 0)
     .sort((a, b) => b.total - a.total);
@@ -3665,7 +3665,7 @@ $('#petOv').addEventListener('click', async ev=>{
 
   const diaryBtn = ev.target.closest('[data-pdiary]');
   if (diaryBtn) {
-    openPetDiary(PetUI.actorSeat, Number(diaryBtn.dataset.pdiary));
+    try { openPetDiary(PetUI.actorSeat, Number(diaryBtn.dataset.pdiary)); } catch(err) { toast('日記開啟失敗：' + errMsg(err)); console.error(err); }
     return;
   }
 
